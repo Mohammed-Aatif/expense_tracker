@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Expense Tracker</title>
+  <style>
+    /* ---------- LOOK OF THE PAGE (CSS) ---------- */
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; background: #f4f6f8; color: #222; margin: 0; padding: 20px; }
+    .box { max-width: 820px; margin: 0 auto; }
+    h1 { text-align: center; margin: 10px 0 20px; }
+    h3 { margin: 0 0 12px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    form { display: flex; flex-wrap: wrap; gap: 8px; }
+    input { flex: 1; min-width: 130px; padding: 9px; border: 1px solid #bbb; border-radius: 4px; font-size: 14px; }
+    button { padding: 9px 16px; border: none; border-radius: 4px; background: #2d7ff9; color: #fff; cursor: pointer; font-size: 14px; }
+    button:hover { opacity: .9; }
+    button.del { background: #d9534f; padding: 5px 10px; font-size: 13px; }
+    button.light { background: #e8edf3; color: #222; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e5e5e5; font-size: 14px; }
+    td.num, th.num { text-align: right; }
+    .total td { font-weight: bold; border-bottom: none; }
+    .msg { color: #d9534f; margin: 0 0 10px; min-height: 1em; font-size: 14px; }
+    .empty { color: #777; font-size: 14px; margin: 0; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .wrap { overflow-x: auto; }
+    footer { text-align: center; color: #777; font-size: 12px; margin: 10px 0 20px; }
+  </style>
+</head>
+<body>
+<div class="box">
+  <h1>Personal Expense Tracker</h1>
+
+  <!-- ADD FORM -->
+  <div class="card">
+    <h3>Add an expense</h3>
+    <p class="msg" id="msg"></p>
+    <form id="addForm">
+      <input type="number" id="amount" placeholder="Amount" step="0.01" min="0" required>
+      <input type="text" id="category" placeholder="Category" list="cats" required>
+      <datalist id="cats">
+        <option value="food"><option value="travel"><option value="bills">
+        <option value="shopping"><option value="health"><option value="other">
+      </datalist>
+      <input type="text" id="note" placeholder="Note (optional)">
+      <input type="date" id="day">
+      <button type="submit">Add</button>
+    </form>
+  </div>
+
+  <!-- TOTAL BY CATEGORY -->
+  <div class="card">
+    <h3>Total by category</h3>
+    <div class="wrap" id="summary"></div>
+  </div>
+
+  <!-- ALL EXPENSES -->
+  <div class="card">
+    <div class="top">
+      <h3 style="margin:0">All expenses</h3>
+      <button class="light" id="exportBtn" type="button">Export CSV</button>
+    </div>
+    <div class="wrap" id="list"></div>
+  </div>
+
+  <footer>Your data is saved in this browser only.</footer>
+</div>
+
+<script>
+  /* ---------- SETTINGS ---------- */
+  const CURRENCY = "₹";               // change to "$" or anything you like
+  const KEY = "expense_tracker_data"; // name used to save data in the browser
+
+  /* ---------- DATA: load and save (browser storage) ---------- */
+  let expenses = load();
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      const data = raw ? JSON.parse(raw) : [];
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(expenses));
+    } catch (e) {
+      showMsg("Could not save data in this browser.");
+    }
+  }
+
+  /* ---------- SMALL HELPERS ---------- */
+  function todayStr() {
+    const d = new Date();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + month + "-" + day;
+  }
+
+  function money(n) {
+    return CURRENCY + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function showMsg(text) {
+    document.getElementById("msg").textContent = text;
+  }
+
+  // Create an HTML element with text (safe: text is never treated as HTML)
+  function el(tag, text, className) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (className) e.className = className;
+    return e;
+  }
+
+  /* ---------- ADD an expense ---------- */
+  document.getElementById("addForm").addEventListener("submit", function (event) {
+    event.preventDefault();               // stop the page from reloading
+    const amount = parseFloat(document.getElementById("amount").value);
+    const category = document.getElementById("category").value.trim().toLowerCase();
+    const note = document.getElementById("note").value.trim();
+    const day = document.getElementById("day").value || todayStr();
+
+    if (isNaN(amount) || amount <= 0) { showMsg("Amount must be a number greater than 0."); return; }
+    if (category === "") { showMsg("Please enter a category."); return; }
+
+    const nextId = expenses.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+    expenses.push({ id: nextId, date: day, amount: amount, category: category, note: note });
+    save();
+
+    showMsg("");
+    document.getElementById("amount").value = "";
+    document.getElementById("category").value = "";
+    document.getElementById("note").value = "";
+    document.getElementById("day").value = todayStr();
+    render();
+  });
+
+  /* ---------- DELETE an expense ---------- */
+  function deleteExpense(id) {
+    expenses = expenses.filter(e => e.id !== id);
+    save();
+    render();
+  }
+
+  /* ---------- EXPORT to CSV (opens in Excel) ---------- */
+  document.getElementById("exportBtn").addEventListener("click", function () {
+    if (expenses.length === 0) { showMsg("Nothing to export yet."); return; }
+    const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+    const lines = ["id,date,amount,category,note"];
+    expenses.forEach(e => lines.push([e.id, e.date, e.amount, q(e.category), q(e.note)].join(",")));
+    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "expenses.csv";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  /* ---------- SHOW everything on the page ---------- */
+  function render() {
+    renderSummary();
+    renderList();
+  }
+
+  function renderSummary() {
+    const box = document.getElementById("summary");
+    box.textContent = "";
+    if (expenses.length === 0) { box.appendChild(el("p", "No expenses yet.", "empty")); return; }
+
+    // add up amounts for each category (in paise to avoid decimal errors)
+    const totals = {};
+    expenses.forEach(e => { totals[e.category] = (totals[e.category] || 0) + Math.round(e.amount * 100); });
+    const grand = Object.values(totals).reduce((a, b) => a + b, 0);
+    const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+
+    const table = el("table");
+    const head = el("tr");
+    head.append(el("th", "Category"), el("th", "Total", "num"), el("th", "Share", "num"));
+    table.appendChild(head);
+    rows.forEach(([cat, paise]) => {
+      const tr = el("tr");
+      tr.append(el("td", cat), el("td", money(paise / 100), "num"), el("td", (paise / grand * 100).toFixed(1) + "%", "num"));
+      table.appendChild(tr);
+    });
+    box.appendChild(table);
+  }
+
+  function renderList() {
+    const box = document.getElementById("list");
+    box.textContent = "";
+    if (expenses.length === 0) { box.appendChild(el("p", "No expenses yet.", "empty")); return; }
+
+    // newest first
+    const sorted = expenses.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
+    const table = el("table");
+    const head = el("tr");
+    head.append(el("th", "ID"), el("th", "Date"), el("th", "Amount", "num"), el("th", "Category"), el("th", "Note"), el("th", ""));
+    table.appendChild(head);
+
+    let totalPaise = 0;
+    sorted.forEach(e => {
+      totalPaise += Math.round(e.amount * 100);
+      const tr = el("tr");
+      const btn = el("button", "Delete", "del");
+      btn.type = "button";
+      btn.addEventListener("click", () => deleteExpense(e.id));
+      const last = el("td"); last.appendChild(btn);
+      tr.append(el("td", e.id), el("td", e.date), el("td", money(e.amount), "num"), el("td", e.category), el("td", e.note), last);
+      table.appendChild(tr);
+    });
+
+    const totalRow = el("tr", undefined, "total");
+    totalRow.append(el("td", "Total spent"), el("td", ""), el("td", money(totalPaise / 100), "num"), el("td", ""), el("td", ""), el("td", ""));
+    table.appendChild(totalRow);
+    box.appendChild(table);
+  }
+
+  /* ---------- START ---------- */
+  document.getElementById("day").value = todayStr();
+  render();
+</script>
+</body>
+</html>
